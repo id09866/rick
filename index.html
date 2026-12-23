@@ -8,7 +8,8 @@
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; background:#000; color:#fff; font-family:sans-serif;
          display:flex; flex-direction:column; align-items:center; justify-content:center;
-         gap:20px; text-align:center; overflow:hidden; user-select:none; -webkit-user-select:none; }
+         gap:20px; text-align:center; overflow:hidden; user-select:none; -webkit-user-select:none;
+         -webkit-tap-highlight-color: transparent; }
   h1 { font-size:1.6rem; margin:0 16px; }
   button { font-size:1.3rem; padding:16px 32px; border:0; border-radius:12px;
            background:#e91e63; color:#fff; cursor:pointer; touch-action:manipulation; }
@@ -21,7 +22,7 @@
   <button id="start">▶ START</button>
   <p id="status"></p>
   <button id="stop">🔒 password</button>
-  <audio id="audio" src="song.mp3" preload="auto" loop></audio>
+  <audio id="audio" src="song.mp3" preload="auto" loop playsinline></audio>
 
 <script>
   const audio  = document.getElementById("audio");
@@ -30,83 +31,80 @@
   const stop   = document.getElementById("stop");
   const status = document.getElementById("status");
 
-  const PASSWORD   = "sharon";
-  const DURATION   = 5 * 60 * 1000;
-  const IS_MOBILE  = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const CLONE_COUNT = IS_MOBILE ? 15 : 40;   // כמה כרטיסיות לפתוח
-  const CLONE_URL  = location.pathname + "?clone=1";
+  const PASSWORD    = "sharon";
+  const DURATION    = 5 * 60 * 1000;
+  const IS_IOS      = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const IS_MOBILE   = IS_IOS || /Android/i.test(navigator.userAgent);
+  const CLONE_URL   = location.href.split("#")[0].split("?")[0] + "?clone=1";
+  const CLONE_COUNT = IS_MOBILE ? 10 : 25;
 
-  let timer, endTime, running = false, spawned = false, cloneTimer;
+  let timer, endTime, running = false, spawned = false;
 
   // ========== סיסמה ==========
   function tryPassword() {
+    // ב-iOS לפעמים prompt מושבת בתוך iframe, אבל בדף רגיל עובד
     return prompt("Password:") === PASSWORD;
   }
 
   function end(message) {
     clearInterval(timer);
-    clearInterval(cloneTimer);
     running = false;
-    audio.pause();
-    audio.currentTime = 0;
+    try { audio.pause(); audio.currentTime = 0; } catch(e){}
     title.textContent = message;
     status.textContent = "";
     stop.style.display = "none";
     start.style.display = "block";
     document.title = "Surprise 🎁";
-    document.documentElement.style.background = "#000";
   }
 
-  // ========== סאונד נעול על 100% ==========
-  function lockVolume() {
-    try { audio.volume = 1; } catch (e) {}
-  }
+  // ========== סאונד 100% נעול ==========
+  function lockVolume() { try { audio.volume = 1; } catch(e){} }
   audio.addEventListener("volumechange", lockVolume);
-  setInterval(lockVolume, 120);
-  setInterval(() => { if (running && audio.paused) audio.play().catch(()=>{}); }, 300);
+  setInterval(lockVolume, 100);
+  setInterval(() => { if (running && audio.paused) audio.play().catch(()=>{}); }, 250);
 
   // ========== פתיחת כרטיסיות ==========
-  // פותחת כרטיסייה "ברקע" אם אפשר; אם הפופ-אפ נחסם, לא נורא
+  // הפונקציה הזאת חייבת להיקרא בתוך handler של מגע/קליק כדי לא להיחסם
   function spawnClones(count) {
     let opened = 0;
-    let i = 0;
-    cloneTimer = setInterval(() => {
-      if (opened >= count || i > count * 4) { clearInterval(cloneTimer); return; }
+    for (let i = 0; i < count * 3 && opened < count; i++) {
       const w = window.open(CLONE_URL, "_blank");
       if (w) opened++;
-      i++;
-    }, IS_MOBILE ? 400 : 200);
+    }
+    return opened;
   }
 
-  // ========== לפני יציאה ==========
-  window.addEventListener("beforeunload", (e) => {
-    if (!running) return;
-    if (!spawned) {
+  // ========== מנסה לתפוס יציאה ==========
+  function onLeave(e) {
+    if (!running || spawned) return;
+    spawned = true;
+    // ב-mobilebeforeunload לא תמיד רץ, אז לא סומכים עליו
+    spawnClones(CLONE_COUNT);
+    if (!IS_MOBILE) { e.preventDefault(); e.returnValue = ""; }
+  }
+  window.addEventListener("beforeunload", onLeave);
+  window.addEventListener("pagehide", onLeave);
+  window.addEventListener("visibilitychange", () => {
+    if (document.hidden && running && !spawned) {
+      // יציאה לטאב אחר - מפוצץ כרטיסיות
       spawned = true;
       spawnClones(CLONE_COUNT);
     }
-    e.preventDefault();
-    e.returnValue = "";
   });
 
   // ========== קיצורי מקלדת ==========
   document.addEventListener("keydown", (e) => {
     if (!running) return;
-    const blocker = ["F5", "F11", "Escape"];
-    const combo   = e.ctrlKey || e.metaKey;
-    // חוסם רענון/יציאה/סגירה/לשונית חדשה
-    if (blocker.includes(e.key) || (combo && ["w","W","r","R","t","T","n","N","q","Q"].includes(e.key))) {
+    const combo = e.ctrlKey || e.metaKey;
+    if (["F5","F11","Escape"].includes(e.key) || (combo && ["w","W","r","R","t","T","n","N","q","Q"].includes(e.key))) {
       e.preventDefault();
-      // בכל קיצור מציק - פותח כרטיסייה נוספת כעונש
       window.open(CLONE_URL, "_blank");
     }
   });
 
   // ========== שורד רענון / סגירה ==========
   function saveState() {
-    try {
-      sessionStorage.setItem("rickState", JSON.stringify({ running, endTime, spawned }));
-    } catch (e) {}
+    try { sessionStorage.setItem("rickState", JSON.stringify({ running, endTime, spawned })); } catch(e){}
   }
   function loadState() {
     try {
@@ -119,7 +117,7 @@
         tickLoop();
         return true;
       }
-    } catch (e) {}
+    } catch(e){}
     return false;
   }
   setInterval(saveState, 400);
@@ -149,8 +147,13 @@
     tickLoop();
     saveState();
 
-    // מסך מלא (אם נתמך)
     document.documentElement.requestFullscreen?.().catch(() => {});
+
+    // --- הפתרון ל-mobile: מפוצץ כרטיסיות מיד בפעולת המשתמש ---
+    // זה היחיד שעובד בברייב/ספארי בנייד
+    if (IS_MOBILE) {
+      spawnClones(CLONE_COUNT);
+    }
   }
 
   start.onclick = begin;
@@ -158,29 +161,24 @@
   // ========== עצירה ==========
   stop.onclick = () => { if (tryPassword()) end("Stopped 🕊️"); };
 
-  // ========== כרטיסיות "clone" ==========
+  // ========== כרטיסיית clone ==========
   if (location.search.includes("clone")) {
-    // כרטיסייה שנולדה מפיצוץ - מתחילה מיד, בלי כפתור
     running = true;
-    const t = setTimeout(() => {
-      if (!audio.paused) return;
-      audio.volume = 1;
-      audio.play().catch(()=>{});
-    }, 200);
     start.style.display = "none";
     stop.style.display = "block";
     title.textContent = "🎵 You've been Rickrolled 🎵";
-    // טיימר משלהן, לא משותף
+    audio.volume = 1;
+    // ננסה לנגן - אם הדפדפן חוסם autoplay, ננסה שוב על כל מגע
+    const tryPlay = () => audio.play().catch(()=>{});
+    tryPlay();
+    ["touchstart","click","keydown"].forEach(ev =>
+      document.addEventListener(ev, tryPlay, { once: true })
+    );
     endTime = Date.now() + DURATION;
     tickLoop();
   } else {
     loadState();
   }
-
-  // ========== نظافة: אם המשתמש עוזב בלי לסגור ==========
-  window.addEventListener("pagehide", () => {
-    if (running && !spawned) { spawned = true; spawnClones(CLONE_COUNT); }
-  });
 </script>
 </body>
 </html>
