@@ -2,253 +2,59 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Never Gonna Give You Up</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surprise</title>
 <style>
-  html, body {
-    margin: 0; padding: 0; height: 100%;
-    background: #000; color: #fff;
-    font-family: system-ui, sans-serif;
-    overflow: hidden;
-    -webkit-user-select: none; user-select: none;
-  }
-  #stage {
-    position: fixed; inset: 0;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    text-align: center; padding: 20px;
-  }
-  #stage h1 { font-size: 1.4rem; margin-bottom: 10px; }
-  #stage p { font-size: .95rem; opacity: .8; }
-  #lyrics {
-    position: fixed; bottom: 90px; left: 0; right: 0;
-    text-align: center; font-size: 1rem; padding: 0 16px;
-    opacity: .9;
-  }
-  #status {
-    position: fixed; bottom: 60px; left: 0; right: 0;
-    text-align: center; font-size: .8rem; opacity: .6;
-  }
-  /* Start overlay — needed for mobile autoplay policies */
-  #startOverlay {
-    position: fixed; inset: 0; z-index: 50;
-    background: rgba(0,0,0,.95);
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    gap: 16px; text-align: center; padding: 20px;
-  }
-  #startOverlay button {
-    font-size: 1.1rem; padding: 16px 32px;
-    border-radius: 12px; border: none;
-    background: #e91e63; color: #fff;
-    font-weight: bold; cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  /* Password gate */
-  #gate {
-    position: fixed; inset: 0; z-index: 60;
-    background: rgba(0,0,0,.92);
-    display: none; flex-direction: column;
-    align-items: center; justify-content: center;
-    gap: 14px; padding: 20px; text-align: center;
-  }
-  #gate input {
-    font-size: 1rem; padding: 12px 16px;
-    border-radius: 10px; border: 1px solid #444;
-    background: #111; color: #fff; width: 80%; max-width: 300px;
-    text-align: center;
-  }
-  #gate button {
-    font-size: 1rem; padding: 12px 24px; border-radius: 10px;
-    border: none; background: #e91e63; color: #fff;
-    font-weight: bold; cursor: pointer;
-  }
-  #gate .err { color: #ff5555; font-size: .85rem; min-height: 1.2em; }
-  /* Floating "escape" button that opens the gate */
-  #escapeBtn {
-    position: fixed; top: 12px; right: 12px; z-index: 40;
-    background: rgba(255,255,255,.12); color: #fff;
-    border: 1px solid rgba(255,255,255,.25);
-    border-radius: 999px; padding: 8px 14px; font-size: .8rem;
-    -webkit-tap-highlight-color: transparent;
-  }
+  body { margin:0; min-height:100vh; background:#000; color:#fff; font-family:sans-serif;
+         display:flex; flex-direction:column; align-items:center; justify-content:center;
+         gap:20px; text-align:center; }
+  button { font-size:1.3rem; padding:16px 32px; border:0; border-radius:12px;
+           background:#e91e63; color:#fff; cursor:pointer; }
+  #stop { font-size:.9rem; padding:8px 16px; background:#333; display:none; }
 </style>
 </head>
 <body>
-
-<div id="stage">
-  <h1>🎵 You've been Rickrolled 🎵</h1>
-  <p>Try to close the tab. I dare you.</p>
-</div>
-
-<div id="lyrics"></div>
-<div id="status">Time remaining: 5:00</div>
-
-<button id="escapeBtn">🔒 enter password</button>
-
-<div id="startOverlay">
-  <h2>Tap to begin the suffering</h2>
-  <button id="startBtn">▶ START</button>
-</div>
-
-<div id="gate">
-  <h3>Enter password to stop</h3>
-  <input id="pw" type="password" inputmode="text" autocomplete="off"
-         placeholder="password" />
-  <button id="pwBtn">STOP THE MUSIC</button>
-  <div class="err" id="err"></div>
-</div>
-
-<!-- Audio is a direct stream so no external JS dependency -->
-<audio id="audio" preload="auto" loop
-       src="https://cdn.pixabay.com/audio/2022/03/15/audio_2fced6f946.mp3"></audio>
+  <h1 id="title">Tap to see the surprise 🎁</h1>
+  <button id="start">▶ START</button>
+  <p id="status"></p>
+  <button id="stop">🔒 password</button>
+  <audio id="audio" src="song.mp3" preload="auto" loop></audio>
 
 <script>
-(function () {
-  "use strict";
+  const audio = document.getElementById("audio");
+  const title = document.getElementById("title");
+  const start = document.getElementById("start");
+  const stop = document.getElementById("stop");
+  const status = document.getElementById("status");
+  let timer;
 
-  /* ---------- CONFIG ---------- */
-  var PASSWORD = "s3cret-rick";       // the stop password
-  var DURATION_MS = 5 * 60 * 1000;    // 5 minutes
-  var SONG_URL = "https://cdn.pixabay.com/audio/2022/03/15/audio_2fced6f946.mp3";
-  // ^ that's a royalty-free instrumental. Swap in a real Rickroll MP3/OGG URL
-  //   if you've got one (e.g. your own hosted "never_gonna_give_you_up.mp3").
-  /* ----------------------------- */
-
-  var audio       = document.getElementById("audio");
-  var startOverlay= document.getElementById("startOverlay");
-  var startBtn    = document.getElementById("startBtn");
-  var gate        = document.getElementById("gate");
-  var pw          = document.getElementById("pw");
-  var pwBtn       = document.getElementById("pwBtn");
-  var err         = document.getElementById("err");
-  var escapeBtn   = document.getElementById("escapeBtn");
-  var statusEl    = document.getElementById("status");
-  var lyricsEl    = document.getElementById("lyrics");
-
-  var stoppedAt   = null;   // timestamp when user hit start
-  var ended       = false;  // true once password accepted
-  var statusTimer = null;
-
-  /* ---------- Lyrics-ish ticker (cheap fun) ---------- */
-  var lines = [
-    "Never gonna give you up…",
-    "Never gonna let you down…",
-    "Never gonna run around and desert you…",
-    "Never gonna make you cry…",
-    "Never gonna say goodbye…",
-    "Never gonna tell a lie and hurt you…"
-  ];
-  var lineIdx = 0;
-  var lyricTimer = setInterval(function () {
-    if (ended) return;
-    lyricsEl.textContent = lines[lineIdx % lines.length];
-    lineIdx++;
-  }, 4000);
-
-  /* ---------- Start playback ---------- */
-  function begin() {
-    startOverlay.style.display = "none";
-    stoppedAt = Date.now();
-    audio.src = SONG_URL;
-    audio.currentTime = 0;
-    var p = audio.play();
-    if (p && p.catch) {
-      p.catch(function () {
-        // Fallback: show the start button again if autoplay blocked
-        startOverlay.style.display = "flex";
-      });
-    }
-    if (!statusTimer) statusTimer = setInterval(updateStatus, 500);
-  }
-
-  /* ---------- Status / auto-stop after 5 min ---------- */
-  function updateStatus() {
-    if (ended) return;
-    var elapsed = Date.now() - stoppedAt;
-    var remain = Math.max(0, DURATION_MS - elapsed);
-    var m = Math.floor(remain / 60000);
-    var s = Math.floor((remain % 60000) / 1000);
-    statusEl.textContent = "Time remaining: " + m + ":" + (s < 10 ? "0" : "") + s;
-    if (remain <= 0) stopEverything(true);
-  }
-
-  /* ---------- Stop everything permanently ---------- */
-  function stopEverything(byTimeout) {
-    if (ended) return;
-    ended = true;
-    clearInterval(statusTimer);
-    clearInterval(lyricTimer);
+  function end(message) {
+    clearInterval(timer);
     audio.pause();
-    audio.removeAttribute("src");
-    audio.load();
-    getBackIn = function () {};  // disable the re-open trap
-    lyricsEl.textContent = byTimeout ? "5 minutes served. You're free." : "Freed. 🕊️";
-    statusEl.textContent = byTimeout ? "" : "Stopped by password.";
-    escapeBtn.style.display = "none";
+    title.textContent = message;
+    status.textContent = "";
+    stop.style.display = "none";
   }
 
-  /* ---------- Re-open trap (close / leave) ---------- */
-  var getBackIn = function () {
-    if (ended) return;
-    // Try to spawn a new window pointing at the same page. Mobile browsers
-    // may ignore this, so also re-focus and re-play.
-    try {
-      var w = window.open(location.href, "_blank");
-      if (w) { w.focus(); }
-    } catch (e) {}
-    audio.play().catch(function () {});
+  start.onclick = () => {
+    audio.play().then(() => {
+      start.style.display = "none";
+      stop.style.display = "block";
+      title.textContent = "🎵 You've been Rickrolled 🎵";
+      const endTime = Date.now() + 5 * 60 * 1000;
+      timer = setInterval(() => {
+        const left = Math.ceil((endTime - Date.now()) / 1000);
+        if (left <= 0) return end("You're free!");
+        status.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      }, 500);
+    }).catch(() => {
+      status.textContent = "Error: song.mp3 did not load";
+    });
   };
 
-  window.addEventListener("beforeunload", function (e) {
-    if (!ended) {
-      getBackIn();
-      // Some browsers allow a prompt; use it as the "keep playing" nudge.
-      e.preventDefault();
-      e.returnValue = "You can't leave yet!";
-      return "You can't leave yet!";
-    }
-  });
-
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden === false && !ended) {
-      // Came back to the tab: make sure it's still playing.
-      if (audio.paused) { audio.play().catch(function () {}); }
-    }
-  });
-
-  /* ---------- Password gate ---------- */
-  function openGate() {
-    gate.style.display = "flex";
-    pw.value = "";
-    err.textContent = "";
-    // Keep audio going in the background.
-    pw.focus();
-  }
-  function closeGate() {
-    gate.style.display = "none";
-  }
-  escapeBtn.addEventListener("click", openGate);
-
-  function checkPassword() {
-    var val = (pw.value || "").trim();
-    if (val === PASSWORD) {
-      closeGate();
-      stopEverything(false);
-    } else {
-      err.textContent = "Wrong password. Suffer more.";
-      pw.value = "";
-      pw.focus();
-    }
-  }
-  pwBtn.addEventListener("click", checkPassword);
-  pw.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") checkPassword();
-  });
-
-  /* ---------- Start button ---------- */
-  startBtn.addEventListener("click", begin);
-})();
+  stop.onclick = () => {
+    if (prompt("Password:") === "s3cret-rick") end("Stopped 🕊️");
+  };
 </script>
 </body>
 </html>
