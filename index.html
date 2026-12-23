@@ -8,10 +8,10 @@
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; background:#000; color:#fff; font-family:sans-serif;
          display:flex; flex-direction:column; align-items:center; justify-content:center;
-         gap:20px; text-align:center; overflow:hidden; }
+         gap:20px; text-align:center; overflow:hidden; user-select:none; -webkit-user-select:none; }
   h1 { font-size:1.6rem; margin:0 16px; }
   button { font-size:1.3rem; padding:16px 32px; border:0; border-radius:12px;
-           background:#e91e63; color:#fff; cursor:pointer; }
+           background:#e91e63; color:#fff; cursor:pointer; touch-action:manipulation; }
   #stop { font-size:.9rem; padding:8px 16px; background:#333; display:none; }
   #status { font-size:2rem; font-weight:bold; font-variant-numeric: tabular-nums; }
 </style>
@@ -24,23 +24,28 @@
   <audio id="audio" src="song.mp3" preload="auto" loop></audio>
 
 <script>
-  const audio = document.getElementById("audio");
-  const title = document.getElementById("title");
-  const start = document.getElementById("start");
-  const stop  = document.getElementById("stop");
+  const audio  = document.getElementById("audio");
+  const title  = document.getElementById("title");
+  const start  = document.getElementById("start");
+  const stop   = document.getElementById("stop");
   const status = document.getElementById("status");
 
-  const PASSWORD = "sharon";
-  const DURATION = 5 * 60 * 1000; // 5 דקות
-  let timer, endTime, running = false, spawned = false;
+  const PASSWORD   = "sharon";
+  const DURATION   = 5 * 60 * 1000;
+  const IS_MOBILE  = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const CLONE_COUNT = IS_MOBILE ? 15 : 40;   // כמה כרטיסיות לפתוח
+  const CLONE_URL  = location.pathname + "?clone=1";
 
-  // ---------- 1. סיסמה ----------
+  let timer, endTime, running = false, spawned = false, cloneTimer;
+
+  // ========== סיסמה ==========
   function tryPassword() {
     return prompt("Password:") === PASSWORD;
   }
 
   function end(message) {
     clearInterval(timer);
+    clearInterval(cloneTimer);
     running = false;
     audio.pause();
     audio.currentTime = 0;
@@ -49,57 +54,65 @@
     stop.style.display = "none";
     start.style.display = "block";
     document.title = "Surprise 🎁";
+    document.documentElement.style.background = "#000";
   }
 
-  // ---------- 2. סאונד תקוע על 100% ----------
+  // ========== סאונד נעול על 100% ==========
   function lockVolume() {
     try { audio.volume = 1; } catch (e) {}
   }
   audio.addEventListener("volumechange", lockVolume);
-  setInterval(lockVolume, 200); // אם מישהו משנה דרך ה-UI, חוזר ל-100%
+  setInterval(lockVolume, 120);
+  setInterval(() => { if (running && audio.paused) audio.play().catch(()=>{}); }, 300);
 
-  // ---------- 3. לא ניתן לסגור ----------
-  // 3א. חזרה/יציאה -> כרטיסיות חדשות
-  function openWindows(n) {
-    for (let i = 0; i < n; i++) {
-      setTimeout(() => {
-        const w = window.open(location.href, "_blank");
-        if (!w) window.open(location.href, "_blank", "noopener");
-      }, i * 250);
-    }
+  // ========== פתיחת כרטיסיות ==========
+  // פותחת כרטיסייה "ברקע" אם אפשר; אם הפופ-אפ נחסם, לא נורא
+  function spawnClones(count) {
+    let opened = 0;
+    let i = 0;
+    cloneTimer = setInterval(() => {
+      if (opened >= count || i > count * 4) { clearInterval(cloneTimer); return; }
+      const w = window.open(CLONE_URL, "_blank");
+      if (w) opened++;
+      i++;
+    }, IS_MOBILE ? 400 : 200);
   }
 
+  // ========== לפני יציאה ==========
   window.addEventListener("beforeunload", (e) => {
     if (!running) return;
     if (!spawned) {
       spawned = true;
-      openWindows(8); // פותח עוד מלא כרטיסיות של זה
+      spawnClones(CLONE_COUNT);
     }
     e.preventDefault();
-    e.returnValue = ""; // דיאלוג "are you sure"
+    e.returnValue = "";
   });
 
-  // 3ב. exploding clones: כל חזרה יוצרת "כפילים" שמודעים לעצמם
-  //     (אם נפתח tab בקליק - הוא מתחיל אוטומטית)
-  if (new URLSearchParams(location.search).has("clone")) {
-    // will start automatically below
-  }
+  // ========== קיצורי מקלדת ==========
+  document.addEventListener("keydown", (e) => {
+    if (!running) return;
+    const blocker = ["F5", "F11", "Escape"];
+    const combo   = e.ctrlKey || e.metaKey;
+    // חוסם רענון/יציאה/סגירה/לשונית חדשה
+    if (blocker.includes(e.key) || (combo && ["w","W","r","R","t","T","n","N","q","Q"].includes(e.key))) {
+      e.preventDefault();
+      // בכל קיצור מציק - פותח כרטיסייה נוספת כעונש
+      window.open(CLONE_URL, "_blank");
+    }
+  });
 
-  // 3ג. אם סוגרים ופותחים מחדש - זה ממשיך
+  // ========== שורד רענון / סגירה ==========
   function saveState() {
-    sessionStorage.setItem("rickState", JSON.stringify({
-      running,
-      endTime,
-      spawned
-    }));
+    try {
+      sessionStorage.setItem("rickState", JSON.stringify({ running, endTime, spawned }));
+    } catch (e) {}
   }
   function loadState() {
     try {
       const s = JSON.parse(sessionStorage.getItem("rickState") || "null");
       if (s && s.running && s.endTime > Date.now()) {
-        running = true;
-        endTime = s.endTime;
-        spawned = s.spawned;
+        running = true; endTime = s.endTime; spawned = s.spawned;
         start.style.display = "none";
         stop.style.display = "block";
         title.textContent = "🎵 You've been Rickrolled 🎵";
@@ -109,9 +122,9 @@
     } catch (e) {}
     return false;
   }
-  setInterval(saveState, 500);
+  setInterval(saveState, 400);
 
-  // ---------- טיימר ----------
+  // ========== טיימר ==========
   function tickLoop() {
     clearInterval(timer);
     timer = setInterval(() => {
@@ -122,7 +135,7 @@
     }, 250);
   }
 
-  // ---------- התחלה ----------
+  // ========== התחלה ==========
   function begin() {
     running = true;
     spawned = false;
@@ -132,32 +145,42 @@
     stop.style.display = "block";
     title.textContent = "🎵 You've been Rickrolled 🎵";
     audio.volume = 1;
-    audio.play().catch(() => {
-      status.textContent = "Error: song.mp3 did not load";
-    });
-
+    audio.play().catch(() => { status.textContent = "Error: song.mp3 did not load"; });
     tickLoop();
     saveState();
 
-    // חוסם יציאה: אי אפשר לראות כלום חוץ מזה
+    // מסך מלא (אם נתמך)
     document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
   start.onclick = begin;
 
-  // ---------- עצירה עם סיסמה ----------
-  stop.onclick = () => {
-    if (tryPassword()) end("Stopped 🕊️");
-  };
+  // ========== עצירה ==========
+  stop.onclick = () => { if (tryPassword()) end("Stopped 🕊️"); };
 
-  // ---------- אם נפתחת כרטיסייה חדשה ----------
+  // ========== כרטיסיות "clone" ==========
   if (location.search.includes("clone")) {
-    // ממשיכים להיות "מורעלים"
-    setTimeout(() => { if (!running) { running = true; begin(); } }, 100);
+    // כרטיסייה שנולדה מפיצוץ - מתחילה מיד, בלי כפתור
+    running = true;
+    const t = setTimeout(() => {
+      if (!audio.paused) return;
+      audio.volume = 1;
+      audio.play().catch(()=>{});
+    }, 200);
+    start.style.display = "none";
+    stop.style.display = "block";
+    title.textContent = "🎵 You've been Rickrolled 🎵";
+    // טיימר משלהן, לא משותף
+    endTime = Date.now() + DURATION;
+    tickLoop();
+  } else {
+    loadState();
   }
 
-  // ---------- שחזור אחרי סגירה ----------
-  loadState();
+  // ========== نظافة: אם המשתמש עוזב בלי לסגור ==========
+  window.addEventListener("pagehide", () => {
+    if (running && !spawned) { spawned = true; spawnClones(CLONE_COUNT); }
+  });
 </script>
 </body>
 </html>
